@@ -42,11 +42,25 @@ Producers write typed CSVs with :func:`write_facts`::
     from vibepaper.facts import write_facts, Fraction, FractionDelta, Percent, Count
     write_facts("output/facts/herding.csv",
                 herding_rate_near=Fraction(0.0153), n_studies=Count(184))
+
+A paper whose field names say their type (``*_pct``, ``n_*``) keeps that
+convention in one :class:`FactsWriter`, which also handles numpy scalars,
+missing values and the provenance sidecar; :func:`read_facts` reads a facts
+CSV back as a template sees it (issue #54).
 """
 
 import csv
+import fnmatch
+import logging
 import math
 from pathlib import Path
+
+import pandas as pd
+
+from .errors import ConfigError
+from .provenance import sidecar_path, write_provenance
+
+log = logging.getLogger(__name__)
 
 
 class FactTypeError(ValueError):
@@ -156,16 +170,32 @@ class Text(str):
 TYPES = {cls.fact_type: cls for cls in (Fraction, FractionDelta, Percent, PValue, Count, Ratio, Text)}
 
 
+def _maybe(cls, value):
+    """``cls(value)``, or ``value`` unchanged if it is missing (None, NaN), so
+    a :class:`FactsWriter` can skip or blank it: ``Fraction.maybe(a / b if b else None)``."""
+    return value if is_missing(value) else cls(value)
+
+
+for _cls in TYPES.values():
+    _cls.maybe = classmethod(_maybe)
+
+
 def fact_type(value) -> str | None:
     return getattr(value, "fact_type", None)
 
 
+_BOOLS = {"True": True, "true": True, "TRUE": True, "False": False, "false": False, "FALSE": False}
+
+
 def untyped(raw):
-    """An untyped CSV cell: an int if it reads as one, else a float, else the
+    """An untyped CSV cell: an int if it reads as one, else a float, else a
+    bool for ``True``/``False`` (as pandas reads a horizontal CSV), else the
     string. Each cell is converted on its own, so ``138`` stays an int in a
     file that also has decimals, and floats are parsed exactly (issue #32)."""
     if not isinstance(raw, str):
         return raw              # NaN for an empty cell
+    if raw in _BOOLS:
+        return _BOOLS[raw]
     for kind in (int, float):
         try:
             return kind(raw)
@@ -288,9 +318,29 @@ def pp(value, decimals: int = 1, sign: bool = False) -> str:
     return f"{text} pp"
 
 
+def _plain(value):
+    """A numpy scalar as the Python value it holds; anything else unchanged."""
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)) and fact_type(value) is None:
+        try:
+            return value.item()
+        except (TypeError, ValueError):
+            return value
+    return value
+
+
+def is_missing(value) -> bool:
+    """None, NaN (float or numpy) or pandas NA/NaT: a value that was not measured."""
+    value = _plain(value)
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value)) if pd.api.types.is_scalar(value) else False
+    except (TypeError, ValueError):
+        return False
+
+
 def _cell(value) -> str:
-    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
-        value = value.item()      # numpy scalar
+    value = _plain(value)
     if isinstance(value, float):
         return repr(float(value))
     return str(value)
@@ -301,7 +351,9 @@ def write_facts(path, facts: dict | None = None, **more) -> Path:
 
     Values made with :class:`Fraction`, :class:`Percent`, :class:`PValue`,
     :class:`Count`, :class:`Ratio` or :class:`Text` get their type; plain
-    values are written untyped. Fields come from ``facts`` then keywords::
+    values (numpy scalars included) are written untyped. A missing value
+    (None, NaN) is an error: :class:`FactsWriter` can skip or blank them.
+    Fields come from ``facts`` then keywords::
 
         write_facts("output/facts/herding.csv", {"rate_near": Fraction(0.0153)},
                     n_studies=Count(184), note="ClinVar 2026-10")
@@ -309,11 +361,196 @@ def write_facts(path, facts: dict | None = None, **more) -> Path:
     rows = {**(facts or {}), **more}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    for field, value in rows.items():
+        if is_missing(value):
+            raise ValueError(f"write_facts: {path.name}: {field} has no value ({value!r})")
     with path.open("w", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(["field", "value", "type"])
         for field, value in rows.items():
-            if isinstance(value, float) and math.isnan(value):
-                raise ValueError(f"write_facts: {field} is NaN")
             writer.writerow([field, _cell(value), fact_type(value) or ""])
     return path
+
+
+# --- Reading -----------------------------------------------------------------
+
+# Before pandas 3 the default float parser can lose the last bit
+# (0.15822784810126583 → 0.1582278481012658); pandas 3 is exact by default and
+# deprecates the option. Issue #32.
+_EXACT_FLOATS = {} if int(pd.__version__.split(".")[0]) >= 3 else {"float_precision": "round_trip"}
+
+
+class NotAFactsFile(ValueError):
+    """A CSV with several data rows: a data table, not a facts file."""
+
+
+def _typed_rows(csv_path: Path) -> dict:
+    """``field → typed value`` for the rows of a vertical CSV that have a type
+    (issue #12). Read as raw strings so a ``text`` fact keeps "1.10" as written."""
+    raw = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+    out = {}
+    for n, (field, value, type_name) in enumerate(
+        zip(raw["field"], raw["value"], raw["type"]), start=2
+    ):
+        type_name = type_name.strip()
+        if not type_name:
+            continue
+        try:
+            out[field] = typed(value if type_name == "text" else value.strip(), type_name)
+        except FactTypeError as exc:
+            raise ConfigError(f"{csv_path}:{n}: {field}: {exc}") from None
+    return out
+
+
+def read_facts(path) -> dict:
+    """One facts CSV as ``{field: value}``, exactly as a template sees it.
+
+    Vertical (``field,value[,type]``) and horizontal (one data row) files are
+    both read. Typed rows come back as :class:`Fraction`, :class:`Count`, ...,
+    which do arithmetic like plain numbers; untyped cells as int, float, bool
+    or str, and an empty cell as NaN. The provenance sidecar is not included
+    (see :func:`vibepaper.provenance.read_provenance`). Use it in a script that
+    reads another script's facts, instead of parsing the CSV by hand::
+
+        lod = read_facts("output/facts/lod.csv")
+        ratio = lod["lod_pct"] / baseline["lod_pct"]
+
+    Raises :class:`NotAFactsFile` for a CSV with several data rows, and
+    ``ConfigError`` (with the file and line) for a value out of its type's range.
+    """
+    path = Path(path)
+    df = pd.read_csv(path, **_EXACT_FLOATS)
+    if list(df.columns[:2]) == ["field", "value"]:
+        # Each cell is converted on its own, so an integer stays an int beside
+        # decimals (issue #32). A plain list, not Series.map: map infers one
+        # dtype for the results and upcasts ints to float (issue #39).
+        raw = pd.read_csv(path, dtype=str)
+        out = dict(zip(raw["field"], [untyped(v) for v in raw["value"].tolist()]))
+        if len(raw.columns) > 2 and raw.columns[2] == "type":
+            out.update(_typed_rows(path))
+        return out
+    if len(df) == 1:
+        return df.iloc[0].to_dict()
+    raise NotAFactsFile(f"{path}: {len(df)} data rows; a facts CSV is vertical "
+                        "(field,value[,type]) or has a single data row")
+
+
+# --- Writing with a naming convention ----------------------------------------
+
+_MISSING = ("error", "skip", "blank")
+
+
+class FactsWriter:
+    """A paper's facts-writing convention in one place: which type each field
+    name implies, what to do with a missing value, and which tool versions go
+    in the provenance sidecar. Producer scripts share one instance::
+
+        # scripts/facts_io.py
+        from vibepaper.facts import FactsWriter, Count, Fraction, Percent, Ratio
+
+        FACTS = FactsWriter(
+            {"*_pct": Percent, "n_*": Count, "*_n": Count,
+             "*_rate": Fraction, "*_ratio": Ratio, "*_fold": Ratio},
+            missing="skip",          # None/NaN: "error" (default), "skip" or "blank"
+            tools=["allomix"],       # provenance sidecar on every write
+        )
+
+        # any producer
+        FACTS.write("output/facts/lod.csv", {"lod_pct": 0.42, "n_samples": 56})
+
+    ``rules`` maps a glob (or a type name such as ``"percent"``) on the field
+    name to a type, in order; the first match wins. A value the producer
+    already typed (``Fraction(x)``) keeps its own type. A rule types any finite
+    number, numpy scalars and numeric strings included; a value it cannot type
+    (``">20"``, ``inf``, a bool) is written untyped, but a number out of the
+    rule's range (a negative count, a "fraction" of 1.3) raises, because that
+    is a bug in the producer. Override :meth:`type_for` for a convention a
+    glob can't say (e.g. "any other non-negative integer is a count").
+
+    ``missing`` decides what a None or NaN does: ``"error"`` raises, ``"skip"``
+    leaves the field out with a warning (a template that uses it then fails
+    with its name), ``"blank"`` writes an empty untyped cell.
+
+    ``tools`` is passed to :func:`vibepaper.provenance.write_provenance` after
+    each write (a list of package names, or a name → version dict). ``None``
+    leaves any existing sidecar alone; an empty dict or list means this run
+    has no provenance, so a stale sidecar from another run is removed. A
+    ``tools=`` argument to :meth:`write` overrides it for one file.
+    """
+
+    def __init__(self, rules: dict | None = None, *, missing: str = "error", tools=None):
+        if missing not in _MISSING:
+            raise ValueError(f"missing must be one of {', '.join(_MISSING)}, got {missing!r}")
+        self.rules = [(pattern, self._cls(cls)) for pattern, cls in (rules or {}).items()]
+        self.missing = missing
+        self.tools = tools
+
+    @staticmethod
+    def _cls(cls):
+        if isinstance(cls, str):
+            if cls not in TYPES:
+                raise FactTypeError(f"unknown type {cls!r}; expected one of {', '.join(TYPES)}")
+            return TYPES[cls]
+        if cls not in TYPES.values():
+            raise FactTypeError(f"{cls!r} is not a fact type; expected one of {', '.join(TYPES)}")
+        return cls
+
+    def type_for(self, field: str, value=None):
+        """The type class the convention gives ``field`` (holding ``value``), or None."""
+        for pattern, cls in self.rules:
+            if fnmatch.fnmatchcase(field, pattern):
+                return cls
+        return None
+
+    def typed_value(self, field: str, value):
+        """``value`` in the type its field name implies, or as it is if none applies."""
+        value = _plain(value)
+        if fact_type(value) is not None:
+            return value
+        cls = self.type_for(field, value)
+        if cls is None:
+            return value
+        if cls is Text:
+            return Text(value)
+        if isinstance(value, bool):
+            return value
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return value            # ">20", a label: written untyped
+        if not math.isfinite(number):
+            return value
+        if isinstance(value, str):
+            value = untyped(value.strip())
+        try:
+            return cls(value)
+        except FactTypeError as exc:
+            raise FactTypeError(f"{field}: {exc}") from None
+
+    def typed(self, facts: dict, path=None) -> dict:
+        """``facts`` with each value typed by the convention and missing values
+        handled as ``missing`` says (``path`` only names the file in messages)."""
+        out = {}
+        where = f"{Path(path).name}: " if path is not None else ""
+        for field, value in facts.items():
+            if is_missing(value):
+                if self.missing == "error":
+                    raise ValueError(f"{where}{field} has no value ({value!r})")
+                if self.missing == "skip":
+                    log.warning("%s%s has no value; not written", where, field)
+                    continue
+                out[field] = ""
+                continue
+            out[field] = self.typed_value(field, value)
+        return out
+
+    def write(self, path, facts: dict | None = None, *, tools=..., **more) -> Path:
+        """Write ``facts`` (then keywords) as a typed vertical facts CSV, and
+        the provenance sidecar as ``tools`` (this call's, else the writer's) says."""
+        path = write_facts(path, self.typed({**(facts or {}), **more}, path))
+        tools = self.tools if tools is ... else tools
+        if tools:
+            write_provenance(path, tools=tools)
+        elif tools is not None:
+            sidecar_path(path).unlink(missing_ok=True)
+        return path

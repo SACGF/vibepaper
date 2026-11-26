@@ -555,6 +555,39 @@ write_facts("output/facts/herding.csv",
 
 Types are only for vertical CSVs; horizontal CSVs stay untyped.
 
+#### A paper's facts convention: `FactsWriter`
+
+Most papers type facts by field name (`*_pct` is a percent, `n_*` a count). Put that convention in one shared `FactsWriter` instead of a `facts_io.py` per paper ([#54](https://github.com/SACGF/vibepaper/issues/54)):
+
+```python
+# scripts/facts_io.py
+from vibepaper.facts import FactsWriter, Count, Fraction, Percent, PValue, Ratio
+
+FACTS = FactsWriter(
+    {"*_pct": Percent, "n_*": Count, "*_n": Count, "*_rate": Fraction,
+     "*_p": PValue, "*_ratio": Ratio, "*_fold": Ratio},
+    missing="skip",       # None/NaN: "error" (default), "skip" with a warning, or "blank"
+    tools=["allomix"],    # provenance sidecar on every write
+)
+
+# any producer script
+from facts_io import FACTS
+FACTS.write("output/facts/lod.csv", {"lod_pct": lod, "n_samples": len(df), "label": "F2 into F1"})
+```
+
+- Rules are globs on the field name, tried in order; the first match wins. A type name (`"percent"`) works as well as the class. A value the producer typed itself (`Fraction(x)`) keeps its own type.
+- A rule types any finite number, including numpy scalars, integer-valued floats for a count, and numeric strings. A value it can't type (`">20"`, `inf`, a bool) is written untyped. A number out of the rule's range (a negative count, a "fraction" of 1.3) raises with the field's name, because that is a bug in the producer.
+- `missing` decides what happens to None and NaN (numpy and pandas NA included). Plain `write_facts` refuses them. `Fraction.maybe(v)` (and `Percent.maybe`, ...) types a value but passes a missing one through for the writer to handle: `Fraction.maybe(a / b if b else None)`.
+- `tools` is passed to `write_provenance` after each write. `None` leaves an existing sidecar alone. An empty `{}` means this run has no provenance, so any stale sidecar is removed, e.g. `tools={k: v for k, v in {"clinvar": os.environ.get("CLINVAR_RELEASE")}.items() if v}`. `FACTS.write(path, facts, tools={"vep": "115"})` overrides it for one file.
+- For a rule a glob can't express, subclass and override `type_for(field, value)`, e.g. "any other non-negative integer is a count".
+
+A script that reads another script's facts should use `read_facts`, which returns one CSV's facts exactly as a template sees them (typed values, either layout, and `True`/`False` as bools), instead of parsing the CSV by hand:
+
+```python
+from vibepaper.facts import read_facts
+lod = read_facts("output/facts/lod.csv")      # {"lod_pct": Percent(0.42), "n_samples": Count(56), ...}
+```
+
 #### Horizontal format
 
 Column names as the header, with a single data row:

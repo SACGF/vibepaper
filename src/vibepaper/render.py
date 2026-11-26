@@ -10,7 +10,6 @@ import logging
 import re
 from pathlib import Path
 
-import pandas as pd
 from jinja2 import (
     BaseLoader,
     ChoiceLoader,
@@ -26,7 +25,10 @@ from jinja2.ext import Extension
 
 from .assertions import AssertExtension, FactAssertionError, collect_failures
 from .errors import ConfigError
-from .facts import FILTER_REFUSES, FactTypeError, check_filter, keep_type, pct as filter_pct, pp as filter_pp, typed, untyped
+from .facts import (
+    FILTER_REFUSES, FactTypeError, NotAFactsFile, check_filter, keep_type,
+    pct as filter_pct, pp as filter_pp, read_facts,
+)
 from .provenance import KEY as PROVENANCE_KEY, read_provenance
 from .tolerances import claim_tests
 from .words import DEFAULT_SPELL_OUT_UP_TO, FILTERS as WORD_FILTERS
@@ -59,72 +61,29 @@ class AssertionsFailed(TemplateRenderError):
         )
 
 
-# Before pandas 3 the default float parser can lose the last bit
-# (0.15822784810126583 → 0.1582278481012658); pandas 3 is exact by default and
-# deprecates the option. Issue #32.
-_EXACT_FLOATS = {} if int(pd.__version__.split(".")[0]) >= 3 else {"float_precision": "round_trip"}
-
-
 def load_facts(facts_dir: Path) -> dict:
     """Load facts CSVs from facts_dir into a namespace dict.
 
-    Supports two formats (auto-detected):
-    - **Vertical** (preferred): header ``field,value``, one row per fact.
-    - **Horizontal** (legacy): column names as header, single data row.
-
-    A vertical CSV may add a third ``type`` column (``fraction``, ``percent``,
-    ``count``, ...): those values are loaded as typed numbers that filters
-    check (issue #12, :mod:`vibepaper.facts`). Horizontal CSVs are untyped.
-
-    Each file 'foo_bar.csv' becomes context['foo_bar'] = {field: value, ...}.
-    An optional 'foo_bar.provenance.json' sidecar is added as
-    context['foo_bar']['_prov'] (issue #13).
+    Each file 'foo_bar.csv' is read by :func:`vibepaper.facts.read_facts`
+    (vertical or horizontal; typed values, issue #12) and becomes
+    context['foo_bar'] = {field: value, ...}. A multi-row CSV is a data table,
+    not a facts file, and is skipped. An optional 'foo_bar.provenance.json'
+    sidecar is added as context['foo_bar']['_prov'] (issue #13).
     """
     context = {}
     for csv_path in sorted(facts_dir.glob("*.csv")):
-        df = pd.read_csv(csv_path, **_EXACT_FLOATS)
-        if list(df.columns[:2]) == ["field", "value"]:
-            # Vertical format: field,value rows. Each cell is converted on its
-            # own, so an integer stays an int beside decimals (issue #32).
-            # A plain list, not Series.map: map infers one dtype for the
-            # results and upcasts ints to float when all cells are numeric
-            # (issue #39).
-            raw = pd.read_csv(csv_path, dtype=str)
-            values = [untyped(v) for v in raw["value"].tolist()]
-            context[csv_path.stem] = dict(zip(df["field"], values))
-            if len(df.columns) > 2 and df.columns[2] == "type":
-                context[csv_path.stem].update(_typed_rows(csv_path))
-        elif len(df) == 1:
-            # Horizontal (legacy): single data row
-            context[csv_path.stem] = df.iloc[0].to_dict()
-        else:
-            # Multi-row data CSV — not a facts file, skip silently
+        try:
+            values = read_facts(csv_path)
+        except NotAFactsFile:
             log.debug("Skipping %s (multi-row, not a facts CSV)", csv_path.name)
             continue
         namespace = csv_path.stem
+        context[namespace] = values
         prov = read_provenance(csv_path)
         if prov is not None:
             context[namespace][PROVENANCE_KEY] = prov
-        log.debug("Loaded facts: %s (%d fields)", namespace, len(context[namespace]))
+        log.debug("Loaded facts: %s (%d fields)", namespace, len(values))
     return context
-
-
-def _typed_rows(csv_path: Path) -> dict:
-    """``field → typed value`` for the rows of a vertical CSV that have a type
-    (issue #12). Read as raw strings so a ``text`` fact keeps "1.10" as written."""
-    raw = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
-    out = {}
-    for n, (field, value, type_name) in enumerate(
-        zip(raw["field"], raw["value"], raw["type"]), start=2
-    ):
-        type_name = type_name.strip()
-        if not type_name:
-            continue
-        try:
-            out[field] = typed(value if type_name == "text" else value.strip(), type_name)
-        except FactTypeError as exc:
-            raise ConfigError(f"{csv_path}:{n}: {field}: {exc}") from None
-    return out
 
 
 class _TrustedAbsoluteLoader(BaseLoader):
