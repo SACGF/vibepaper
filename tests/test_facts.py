@@ -1,5 +1,7 @@
 """Tests for facts CSV loading and Jinja2 rendering contracts."""
 
+import math
+
 import pytest
 from vibepaper.render import load_facts, make_jinja_env, render_file
 
@@ -11,6 +13,33 @@ def test_single_csv_loaded_as_namespace(tmp_path):
     ctx = load_facts(tmp_path)
     assert ctx["stats"]["count"] == 42
     assert abs(ctx["stats"]["mean"] - 3.14) < 0.001
+
+@pytest.mark.parametrize("raw", ["0.34352875680455686", "0.00010160458966779818", "1.2345e-300"])
+def test_horizontal_float_preserves_python_precision(tmp_path, raw):
+    (tmp_path / "horizontal.csv").write_text(f"rate\n{raw}\n")
+    (tmp_path / "vertical.csv").write_text(f"field,value\nrate,{raw}\n")
+    ctx = load_facts(tmp_path)
+    expected = float(raw).hex()
+    assert ctx["vertical"]["rate"].hex() == expected
+    assert ctx["horizontal"]["rate"].hex() == expected
+
+
+def test_horizontal_mixed_value_types(tmp_path):
+    (tmp_path / "stats.csv").write_text(
+        'count,ratio,enabled,blank,missing,label,version\n'
+        '42,2e3,False,,NA,"estimate, revised",1.2.3\n'
+    )
+    stats = load_facts(tmp_path)["stats"]
+    assert type(stats["count"]) is int
+    assert stats["count"] == 42
+    assert type(stats["ratio"]) is float
+    assert stats["ratio"] == 2000.0
+    assert stats["enabled"] is False
+    assert math.isnan(stats["blank"])
+    assert math.isnan(stats["missing"])
+    assert stats["label"] == "estimate, revised"
+    assert stats["version"] == "1.2.3"
+
 
 def test_multiple_csvs_become_separate_namespaces(tmp_path):
     (tmp_path / "alpha.csv").write_text("x\n1\n")

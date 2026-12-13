@@ -374,10 +374,10 @@ def write_facts(path, facts: dict | None = None, **more) -> Path:
 
 # --- Reading -----------------------------------------------------------------
 
-# Before pandas 3 the default float parser can lose the last bit
-# (0.15822784810126583 → 0.1582278481012658); pandas 3 is exact by default and
-# deprecates the option. Issue #32.
-_EXACT_FLOATS = {} if int(pd.__version__.split(".")[0]) >= 3 else {"float_precision": "round_trip"}
+# pandas 3.0 still needs round_trip for exact CSV floats (#55). pandas 3.1
+# makes round-trip parsing the default and deprecates float_precision.
+_PANDAS_MAJOR_MINOR = tuple(map(int, pd.__version__.split(".")[:2]))
+_EXACT_FLOATS = {"float_precision": "round_trip"} if _PANDAS_MAJOR_MINOR < (3, 1) else {}
 
 
 class NotAFactsFile(ValueError):
