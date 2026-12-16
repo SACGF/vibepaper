@@ -155,3 +155,33 @@ def test_read_facts_matches_what_templates_see(tmp_path):
     FactsWriter(RULES).write(tmp_path / "f.csv", {"a_pct": 1.5, "n_x": 2, "note": "1.10"})
     ns = load_facts(tmp_path)["f"]
     assert ns == read_facts(tmp_path / "f.csv")
+
+
+def test_read_facts_horizontal_keeps_ints_beside_decimals(tmp_path):
+    # Issue #56: a DataFrame row has one dtype, so 1732 came back as 1732.0.
+    (tmp_path / "x.csv").write_text("n_a,b,c,mean_depth,empty,label\n3,7,0.5,1732,,x\n")
+    got = read_facts(tmp_path / "x.csv")
+    assert [type(got[k]) for k in ("n_a", "b", "c", "mean_depth", "label")] == \
+        [int, int, float, int, str]
+    assert got["mean_depth"] == 1732 and got["c"] == 0.5
+    assert got["empty"] != got["empty"]          # NaN, as before
+    assert dict(load_facts(tmp_path)["x"]) == got
+
+
+def test_read_facts_horizontal_round_trips_through_facts_writer(tmp_path):
+    # Issue #56: reading a horizontal CSV and writing it on must not change it.
+    (tmp_path / "h.csv").write_text("mean_depth,frac\n1732,0.25\n")
+    FactsWriter().write(tmp_path / "v.csv", read_facts(tmp_path / "h.csv"))
+    assert (tmp_path / "v.csv").read_text() == "field,value,type\nmean_depth,1732,\nfrac,0.25,\n"
+
+
+def test_read_facts_horizontal_floats_are_exact(tmp_path):
+    # Issue #55: pandas 3.0's default parser can lose the last bit; a horizontal
+    # float must equal its vertical counterpart (and Python's float()) exactly.
+    values = ["0.34352875680455686", "0.15822784810126583", "1e-300", "-2.5e17"]
+    (tmp_path / "h.csv").write_text(",".join(f"v{i}" for i in range(4)) + "\n"
+                                    + ",".join(values) + "\n")
+    (tmp_path / "v.csv").write_text("field,value\n"
+                                    + "".join(f"v{i},{v}\n" for i, v in enumerate(values)))
+    h, v = read_facts(tmp_path / "h.csv"), read_facts(tmp_path / "v.csv")
+    assert h == v == {f"v{i}": float(x) for i, x in enumerate(values)}

@@ -4,8 +4,19 @@ All notable changes to vibepaper are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`pdf_css` in `[paper]`** (default `paper/pdf.css`, used if it exists): a stylesheet for `--pdf` output, applied after vibepaper's default, so a project can match the PDF to its DOCX ([#60](https://github.com/SACGF/vibepaper/issues/60)).
+
+### Changed
+
+- **The PDF and the default DOCX now use the same font, Times New Roman 12 pt** ([#60](https://github.com/SACGF/vibepaper/issues/60)). The PDF used whatever serif fontconfig picked (DejaVu Serif on Linux). A paper with no `reference_doc` got pandoc's Aptos, which Google Docs replaces with its own font; it now gets pandoc's reference with Times New Roman theme fonts. A paper with its own `paper/reference.docx` is unchanged.
+
 ### Fixed
 
+- **A horizontal (one-row) facts CSV keeps its integers as integers** ([#56](https://github.com/SACGF/vibepaper/issues/56)). In a row that also had a decimal, every integer loaded as a float, so `{{ ns.n }}` rendered `7.0` instead of `7`, and a script that read the CSV with `read_facts` and wrote it on with `FactsWriter` changed `1732` to `1732.0`. Horizontal CSVs are now read cell by cell, as vertical ones are, which also makes the #55 fix independent of the pandas version.
+- `lint --unused` no longer tells you to remove a `[lint] unused_ok` glob just because its namespace's facts CSV hasn't been produced (a local checkout without the slow producers, or CI with no facts). Such globs are now listed in a separate note, as not checked; only a glob whose namespace is loaded and that matches no fact is reported as stale ([#57](https://github.com/SACGF/vibepaper/issues/57)).
+- `vibepaper build --help` no longer describes `--facts-dir` as a directory of "1-row facts CSVs"; facts CSVs are vertical (`field,value[,type]`), and only vertical files carry types ([#58](https://github.com/SACGF/vibepaper/issues/58)).
 - **Exact floats in one-row facts CSVs on pandas 3.0** ([#55](https://github.com/SACGF/vibepaper/issues/55)). A decimal such as `0.34352875680455686` now loads as the same float as in a vertical facts CSV. Exact comparisons or CSVs written from loaded values can show the corrected digits.
 
 ## [0.13.0] — 2026-11-26

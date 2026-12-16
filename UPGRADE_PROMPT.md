@@ -70,7 +70,15 @@ vibepaper diff --against <branch point>   # facts: only the changes you meant (t
 
 ### Expected render changes (Step 2)
 
+- **Fonts** ([#60](https://github.com/SACGF/vibepaper/issues/60)): the `--pdf` output is now in Times New Roman 12 pt (or a metric-compatible serif), and so is the `.docx` if the paper has no `paper/reference.docx` (it was Aptos). The text is unchanged; `--md` output is identical. If the paper has a reference.docx in another font, put the same font in `paper/pdf.css` (`body { font-family: "...", serif; }`) so the PDF matches.
+- **Integers from a horizontal (one-row) facts CSV render without `.0`** ([#56](https://github.com/SACGF/vibepaper/issues/56)) when the row also has a decimal: `7.0` becomes `7`. Only untyped values passed straight through (no `commas`, `int`, `dp` filter) change. If the paper kept its own CSV reader for horizontal files to work around this, it can switch to `vibepaper.facts.read_facts`.
 - One-row facts CSVs read with pandas 3.0 now preserve the full float precision ([#55](https://github.com/SACGF/vibepaper/issues/55)). If a legacy fact appears to change in `vibepaper diff`, compare it with the decimal in its source CSV. Exact assertions or producer scripts that read and rewrite those values may see the corrected digits.
+
+### Behaviour changes (Step 3)
+
+- **A `[lint] unused_ok` glob whose namespace has no facts CSV is no longer called stale** ([#57](https://github.com/SACGF/vibepaper/issues/57)). It is listed in a separate note ("not checked, as no facts CSV for their namespace is loaded"). Don't delete those entries: run the producers that are missing. If 0.13's note made you delete such globs, check `lint --unused` after a full run and put back the ones it needs.
+
+---
 
 ## 0.12 → 0.13
 

@@ -1,7 +1,7 @@
 """Jinja2 templating pass for paper markdown files.
 
 Replaces {{ namespace.field | filter }} references with values loaded from
-1-row facts CSVs in output/facts/.  Runs before tables.py so
+the facts CSVs in output/facts/.  Runs before tables.py so
 that inline prose values are resolved before table directives are expanded.
 """
 

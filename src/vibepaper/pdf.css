@@ -1,0 +1,8 @@
+/* vibepaper's default PDF style (issue #60): the font of the default DOCX
+   (Times New Roman, 12 pt), with metric-compatible fallbacks where it is not
+   installed. A project's paper/pdf.css (paper.pdf_css) is applied after this,
+   so it only needs the rules it changes. */
+body {
+  font-family: "Times New Roman", "Liberation Serif", "Tinos", "Nimbus Roman", Times, serif;
+  font-size: 12pt;
+}

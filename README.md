@@ -352,7 +352,7 @@ Lint ends with notes, which do not make `--check` fail, for checks that could no
 - facts CSVs whose line endings (CRLF or LF) differ from the rest of the facts directory;
 - a facts namespace the sections use with no CSV in the facts directory (`check` reports its asserts as MISSING and `build` fails);
 - no facts file with a provenance sidecar, so the mixed-version check did not run;
-- with `--numbers`, `[lint] allowed_numbers` entries that match no number in the paper; with `--unused`, `unused_ok` patterns that match no fact;
+- with `--numbers`, `[lint] allowed_numbers` entries that match no number in the paper; with `--unused`, `unused_ok` patterns that match no fact (a pattern whose namespace has no facts CSV is listed separately as not checked, not as stale);
 - no facts directory at all, so the rounding, type, provenance and stale lint-ok checks did not run.
 
 For a word that really is a hedge or a judgement ("just", "only", "striking"), accept it by adding `{# lint-ok: reason #}` at the end of (or inside) its sentence. It accepts that sentence only, so a claim added later to another sentence of the paragraph is still flagged. Between two sentences it belongs to the one before; on a line of its own above a paragraph (like an assert, it leaves no blank line in the output), to the first sentence.
@@ -708,7 +708,7 @@ JSON values are merged on top of any facts CSVs. Nested dicts are deep-merged at
 # result:            stats.pvalue = 0.03, stats.n = 100
 ```
 
-Use JSON when you prefer a single structured file over a directory of 1-row CSVs, or when your analysis already produces JSON output.
+Use JSON when you prefer a single structured file over a directory of facts CSVs, or when your analysis already produces JSON output.
 
 ---
 
@@ -835,7 +835,7 @@ supplementary = ["paper/supplementary.md"]
 # Default: parent directory name
 name = "my_paper"
 
-# Directory of 1-row facts CSVs
+# Directory of facts CSVs (vertical field,value[,type], or legacy one-row)
 # Default: "output/facts"
 facts_dir = "output/facts"
 
@@ -848,9 +848,16 @@ output_dir = "output"
 build_dir = "build"
 
 # Word reference document for custom formatting (double spacing, line numbers, etc.)
-# Only used if the file exists; ignored if not present.
+# Only used if the file exists. Without one, the .docx uses pandoc's default
+# styles with Times New Roman (the PDF's default font) instead of Aptos.
 # Default: "paper/reference.docx"
 reference_doc = "paper/reference.docx"
+
+# Stylesheet for --pdf output, applied after vibepaper's default
+# (Times New Roman 12 pt), so it only needs the rules it changes.
+# Only used if the file exists.
+# Default: "paper/pdf.css"
+pdf_css = "paper/pdf.css"
 
 # BibTeX bibliography file. Enables pandoc --citeproc when present.
 # Use [@citekey] syntax in Markdown to cite.
@@ -910,7 +917,9 @@ vibepaper --pdf
 
 > **Note:** PDF output is not suitable for journal-specific layout requirements. Use `.docx` for submission; PDF is useful for sharing readable drafts.
 
-The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
+The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output.
+
+**Fonts.** The PDF and the default `.docx` both use Times New Roman 12 pt (in the PDF, Liberation Serif or another metric-compatible serif where Times New Roman isn't installed). Pandoc's own default, Aptos, isn't available in Google Docs, which substitutes its own font. A `paper/reference.docx` sets the `.docx` styles; put the matching font in `paper/pdf.css` (or the file `pdf_css` names), for example `body { font-family: "Arial", sans-serif; font-size: 11pt; }`. It is applied after vibepaper's default stylesheet. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
 
 **PDF system libraries.** Unlike DOCX (pandoc is bundled), PDF output needs weasyprint's native libraries (pango, cairo, gdk-pixbuf, harfbuzz). If they are missing, `--pdf` exits non-zero with install instructions instead of a raw traceback (`sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libffi-dev libcairo2` on Debian/Ubuntu; `brew install pango gdk-pixbuf libffi` on macOS; see the [weasyprint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)).
 
