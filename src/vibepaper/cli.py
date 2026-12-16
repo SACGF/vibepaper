@@ -847,10 +847,14 @@ def _run_lint(args):
                 print(_format_unused(unused, context, args.verbose))
             else:
                 print("\nEvery fact is referenced.")
-            stale_globs = _stale_unused_ok(unused_ok, context)
+            stale_globs, unloaded = _stale_unused_ok(unused_ok, context)
             if stale_globs:
                 notes.append("[lint] unused_ok patterns that match no fact (remove them): "
                              + ", ".join(repr(g) for g in stale_globs))
+            if unloaded:
+                notes.append("[lint] unused_ok patterns not checked, as no facts CSV for "
+                             "their namespace is loaded: "
+                             + ", ".join(repr(g) for g in unloaded))
     if notes:
         print("\nNotes (these do not fail --check):")
         print("\n".join("  " + n for n in notes))
@@ -907,11 +911,27 @@ def _provenance_notes(context) -> list[str]:
     return []
 
 
-def _stale_unused_ok(globs, context) -> list[str]:
+def _stale_unused_ok(globs, context) -> tuple[list[str], list[str]]:
+    """``(stale, unloaded)``: globs that match no fact, and globs whose
+    namespace part (before the first ".") matches no loaded facts file. An
+    unloaded glob isn't stale: its CSV may just not be produced yet (a local
+    checkout without the slow producers, CI with no facts), and removing it
+    brings back --unused findings after a full run (issue #57). A glob with no
+    "." can match any namespace, so it is checked against every fact."""
     import fnmatch
 
-    names = [f"{ns}.{f}" for ns, v in context.items() if isinstance(v, dict) for f in v]
-    return [g for g in globs if not any(fnmatch.fnmatchcase(n, g) for n in names)]
+    namespaces = [ns for ns, v in context.items() if isinstance(v, dict)]
+    names = [f"{ns}.{f}" for ns in namespaces for f in context[ns]]
+    stale, unloaded = [], []
+    for g in globs:
+        if any(fnmatch.fnmatchcase(n, g) for n in names):
+            continue
+        ns_glob, dot, _ = g.partition(".")
+        if dot and not any(fnmatch.fnmatchcase(ns, ns_glob) for ns in namespaces):
+            unloaded.append(g)
+        else:
+            stale.append(g)
+    return stale, unloaded
 
 
 def _format_unused(unused: list[str], context: dict, verbose: bool) -> str:

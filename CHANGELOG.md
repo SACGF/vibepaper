@@ -6,6 +6,7 @@ All notable changes to vibepaper are documented here.
 
 ### Fixed
 
+- `lint --unused` no longer tells you to remove a `[lint] unused_ok` glob just because its namespace's facts CSV hasn't been produced (a local checkout without the slow producers, or CI with no facts). Such globs are now listed in a separate note, as not checked; only a glob whose namespace is loaded and that matches no fact is reported as stale ([#57](https://github.com/SACGF/vibepaper/issues/57)).
 - `vibepaper build --help` no longer describes `--facts-dir` as a directory of "1-row facts CSVs"; facts CSVs are vertical (`field,value[,type]`), and only vertical files carry types ([#58](https://github.com/SACGF/vibepaper/issues/58)).
 
 ## [0.13.0] — 2026-11-26

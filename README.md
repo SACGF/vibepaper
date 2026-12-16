@@ -352,7 +352,7 @@ Lint ends with notes, which do not make `--check` fail, for checks that could no
 - facts CSVs whose line endings (CRLF or LF) differ from the rest of the facts directory;
 - a facts namespace the sections use with no CSV in the facts directory (`check` reports its asserts as MISSING and `build` fails);
 - no facts file with a provenance sidecar, so the mixed-version check did not run;
-- with `--numbers`, `[lint] allowed_numbers` entries that match no number in the paper; with `--unused`, `unused_ok` patterns that match no fact;
+- with `--numbers`, `[lint] allowed_numbers` entries that match no number in the paper; with `--unused`, `unused_ok` patterns that match no fact (a pattern whose namespace has no facts CSV is listed separately as not checked, not as stale);
 - no facts directory at all, so the rounding, type, provenance and stale lint-ok checks did not run.
 
 For a word that really is a hedge or a judgement ("just", "only", "striking"), accept it by adding `{# lint-ok: reason #}` at the end of (or inside) its sentence. It accepts that sentence only, so a claim added later to another sentence of the paragraph is still flagged. Between two sentences it belongs to the one before; on a line of its own above a paragraph (like an assert, it leaves no blank line in the output), to the first sentence.
