@@ -374,6 +374,7 @@ def write_facts(path, facts: dict | None = None, **more) -> Path:
 
 # --- Reading -----------------------------------------------------------------
 
+
 class NotAFactsFile(ValueError):
     """A CSV with several data rows: a data table, not a facts file."""
 
