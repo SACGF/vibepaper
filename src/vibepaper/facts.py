@@ -374,12 +374,6 @@ def write_facts(path, facts: dict | None = None, **more) -> Path:
 
 # --- Reading -----------------------------------------------------------------
 
-# Before pandas 3 the default float parser can lose the last bit
-# (0.15822784810126583 → 0.1582278481012658); pandas 3 is exact by default and
-# deprecates the option. Issue #32.
-_EXACT_FLOATS = {} if int(pd.__version__.split(".")[0]) >= 3 else {"float_precision": "round_trip"}
-
-
 class NotAFactsFile(ValueError):
     """A CSV with several data rows: a data table, not a facts file."""
 
@@ -419,19 +413,20 @@ def read_facts(path) -> dict:
     ``ConfigError`` (with the file and line) for a value out of its type's range.
     """
     path = Path(path)
-    df = pd.read_csv(path, **_EXACT_FLOATS)
-    if list(df.columns[:2]) == ["field", "value"]:
-        # Each cell is converted on its own, so an integer stays an int beside
-        # decimals (issue #32). A plain list, not Series.map: map infers one
-        # dtype for the results and upcasts ints to float (issue #39).
-        raw = pd.read_csv(path, dtype=str)
+    # Read as strings and convert each cell on its own with untyped(), in both
+    # layouts: an integer stays an int beside decimals (issues #32, #56), and
+    # floats are parsed by Python's float(), exactly, whatever pandas' parser
+    # does (issue #55). A plain list, not Series.map or a DataFrame row: both
+    # infer one dtype for the results and upcast ints to float (#39, #56).
+    raw = pd.read_csv(path, dtype=str)
+    if list(raw.columns[:2]) == ["field", "value"]:
         out = dict(zip(raw["field"], [untyped(v) for v in raw["value"].tolist()]))
         if len(raw.columns) > 2 and raw.columns[2] == "type":
             out.update(_typed_rows(path))
         return out
-    if len(df) == 1:
-        return df.iloc[0].to_dict()
-    raise NotAFactsFile(f"{path}: {len(df)} data rows; a facts CSV is vertical "
+    if len(raw) == 1:
+        return dict(zip(raw.columns, [untyped(v) for v in raw.iloc[0].tolist()]))
+    raise NotAFactsFile(f"{path}: {len(raw)} data rows; a facts CSV is vertical "
                         "(field,value[,type]) or has a single data row")
 
 

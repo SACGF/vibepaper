@@ -6,6 +6,7 @@ All notable changes to vibepaper are documented here.
 
 ### Fixed
 
+- **A horizontal (one-row) facts CSV keeps its integers as integers** ([#56](https://github.com/SACGF/vibepaper/issues/56)). In a row that also had a decimal, every integer loaded as a float, so `{{ ns.n }}` rendered `7.0` instead of `7`, and a script that read the CSV with `read_facts` and wrote it on with `FactsWriter` changed `1732` to `1732.0`. Its floats are also now parsed exactly on every pandas version: pandas 3.0 could lose the last digit ([#55](https://github.com/SACGF/vibepaper/issues/55)). Horizontal CSVs are now read cell by cell, as vertical ones are.
 - `lint --unused` no longer tells you to remove a `[lint] unused_ok` glob just because its namespace's facts CSV hasn't been produced (a local checkout without the slow producers, or CI with no facts). Such globs are now listed in a separate note, as not checked; only a glob whose namespace is loaded and that matches no fact is reported as stale ([#57](https://github.com/SACGF/vibepaper/issues/57)).
 - `vibepaper build --help` no longer describes `--facts-dir` as a directory of "1-row facts CSVs"; facts CSVs are vertical (`field,value[,type]`), and only vertical files carry types ([#58](https://github.com/SACGF/vibepaper/issues/58)).
 
