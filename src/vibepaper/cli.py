@@ -437,7 +437,7 @@ def _add_build_args(parser):
     )
     parser.add_argument(
         "--facts-dir", metavar="DIR",
-        help="Directory of 1-row facts CSVs (overrides paper.toml / default).",
+        help="Directory of facts CSVs (overrides paper.toml / default).",
     )
 
     # --- Output ---

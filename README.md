@@ -708,7 +708,7 @@ JSON values are merged on top of any facts CSVs. Nested dicts are deep-merged at
 # result:            stats.pvalue = 0.03, stats.n = 100
 ```
 
-Use JSON when you prefer a single structured file over a directory of 1-row CSVs, or when your analysis already produces JSON output.
+Use JSON when you prefer a single structured file over a directory of facts CSVs, or when your analysis already produces JSON output.
 
 ---
 
@@ -835,7 +835,7 @@ supplementary = ["paper/supplementary.md"]
 # Default: parent directory name
 name = "my_paper"
 
-# Directory of 1-row facts CSVs
+# Directory of facts CSVs (vertical field,value[,type], or legacy one-row)
 # Default: "output/facts"
 facts_dir = "output/facts"
 

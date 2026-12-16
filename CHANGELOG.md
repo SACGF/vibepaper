@@ -2,6 +2,12 @@
 
 All notable changes to vibepaper are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- `vibepaper build --help` no longer describes `--facts-dir` as a directory of "1-row facts CSVs"; facts CSVs are vertical (`field,value[,type]`), and only vertical files carry types ([#58](https://github.com/SACGF/vibepaper/issues/58)).
+
 ## [0.13.0] — 2026-11-26
 
 Upgrading from 0.12: give [`UPGRADE_PROMPT.md`](UPGRADE_PROMPT.md) to an agent in the paper's repo, with its "0.12 → 0.13" section. Most changes remove lint findings, so expect `vibepaper lint` to report some lint-oks as accepting nothing. Nothing renders differently. Producer scripts can replace their own facts helper with `FactsWriter` and `read_facts`; `write_facts` now refuses a None value.
