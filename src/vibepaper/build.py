@@ -49,6 +49,7 @@ def load_config(config_path: Path) -> dict:
       paper.output_dir      = "output"
       paper.build_dir       = "build"
       paper.reference_doc   = "paper/reference.docx"  (only used if file exists)
+      paper.pdf_css         = "paper/pdf.css"  (only used if file exists; issue #60)
       paper.spell_out_up_to = 10  (word filters spell out integers up to this)
       claims                = {}  (judgement-word tolerances, e.g. close_to)
       paper.frozen_facts    = "paper/frozen_facts.csv"  (values kept from an earlier run)
@@ -77,6 +78,7 @@ def load_config(config_path: Path) -> dict:
         "output_dir":    paper.get("output_dir", "output"),
         "build_dir":     paper.get("build_dir", "build"),
         "reference_doc": paper.get("reference_doc", "paper/reference.docx"),
+        "pdf_css":       paper.get("pdf_css", "paper/pdf.css"),
         "bibliography":  paper.get("bibliography", None),
         "csl":           paper.get("csl", None),
         "spell_out_up_to": int(paper.get("spell_out_up_to", DEFAULT_SPELL_OUT_UP_TO)),
@@ -98,6 +100,7 @@ def minimal_config(sections: list[str], name: str | None = None) -> dict:
         "output_dir":    "output",
         "build_dir":     "build",
         "reference_doc": "paper/reference.docx",
+        "pdf_css":       "paper/pdf.css",
         "bibliography":  None,
         "csl":           None,
         "spell_out_up_to": DEFAULT_SPELL_OUT_UP_TO,
@@ -240,6 +243,39 @@ def pandoc_args(
     return args
 
 
+# The font the default DOCX and PDF share (issue #60). Pandoc's own reference
+# docx asks for Aptos, which Google Docs lacks and replaces with its own font.
+DEFAULT_FONT = "Times New Roman"
+DEFAULT_PDF_CSS = Path(__file__).with_name("pdf.css")
+
+
+def default_reference_doc(build_dir: Path) -> Path:
+    """Pandoc's default reference.docx with its theme fonts set to
+    :data:`DEFAULT_FONT`, written to ``build_dir`` (issue #60). Used when the
+    project has no reference_doc of its own. Made from the bundled pandoc's
+    own file, so all its other styles are pandoc's."""
+    import re
+    import zipfile
+
+    out = build_dir / "default_reference.docx"
+    data = subprocess.run([pandoc_path(), "--print-default-data-file", "reference.docx"],
+                          capture_output=True, check=True).stdout
+    tmp = out.with_suffix(".tmp")
+    build_dir.mkdir(parents=True, exist_ok=True)
+    tmp.write_bytes(data)
+    with zipfile.ZipFile(tmp) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            content = zin.read(item.filename)
+            if item.filename.startswith("word/theme/") and item.filename.endswith(".xml"):
+                # Only the latin major (headings) and minor (body) fonts; the
+                # east-asian and script fallbacks stay as they are.
+                content = re.sub(rb'(<a:(?:major|minor)Font>\s*<a:latin typeface=")[^"]*"',
+                                 rb'\g<1>' + DEFAULT_FONT.encode() + rb'"', content)
+            zout.writestr(item, content)
+    tmp.unlink()
+    return out
+
+
 def build_docx(
     sections: list[str],
     output: Path,
@@ -326,12 +362,16 @@ def build_pdf(
     resource_path: Path,
     bibliography: Path | None = None,
     csl: Path | None = None,
+    css: Path | None = None,
 ) -> Path:
     """Build a PDF via pandoc (markdown→HTML) then weasyprint (HTML→PDF).
 
     Pandoc renders the sections to a self-contained HTML document with all
     images embedded as data URIs (--embed-resources).  weasyprint then
     converts the HTML string to PDF entirely within Python.
+
+    The bundled ``pdf.css`` (the default DOCX's font) is applied, then ``css``,
+    the project's stylesheet, if given (issue #60).
 
     Raises PdfToolchainError with actionable install instructions if weasyprint
     or its native libraries are missing.
@@ -357,7 +397,11 @@ def build_pdf(
         "--standalone",
         "--embed-resources",
         "--resource-path", str(resource_path),
+        "--css", str(DEFAULT_PDF_CSS),
     ]
+    if css:
+        html_args += ["--css", str(css)]
+        log.debug("PDF: using stylesheet %s", css)
     if bibliography and bibliography.exists():
         html_args += ["--bibliography", str(bibliography), "--citeproc"]
         log.debug("PDF: using bibliography %s", bibliography)
@@ -419,6 +463,10 @@ def run_build(
 
     reference_doc_path = _resolve(config["reference_doc"], project_root)
     reference_doc = reference_doc_path if reference_doc_path.exists() else None
+    pdf_css_path = _resolve(config.get("pdf_css", "paper/pdf.css"), project_root)
+    pdf_css = pdf_css_path if pdf_css_path.exists() else None
+    if pdf_css is None and config.get("pdf_css", "paper/pdf.css") != "paper/pdf.css":
+        log.warning("pdf_css %s not found; the PDF uses vibepaper's default style.", pdf_css_path)
 
     bibliography = _resolve(config["bibliography"], project_root) if config.get("bibliography") else None
     csl = _resolve(config["csl"], project_root) if config.get("csl") else None
@@ -492,12 +540,14 @@ def run_build(
     # Main manuscript
     main_sections = config["sections"] + (config["supplementary"] if combined else [])
     main_docx = output_dir / f"{paper_name}_{today}.docx"
+    if reference_doc is None:
+        reference_doc = default_reference_doc(build_dir)
     build_docx(build_paths(main_sections), main_docx, reference_doc, bibliography, csl)
     strip_bookmarks(main_docx)
     print(f"Done: {main_docx}")
     if do_pdf:
         main_pdf = build_pdf(build_paths(main_sections), main_docx.with_suffix(".pdf"),
-                             project_root, bibliography, csl)
+                             project_root, bibliography, csl, pdf_css)
         print(f"Done: {main_pdf}")
     if md:
         main_md = output_dir / f"{paper_name}_{today}.md"
@@ -513,7 +563,8 @@ def run_build(
         print(f"Done: {supp_docx}")
         if do_pdf:
             supp_pdf = build_pdf(build_paths(config["supplementary"]),
-                                 supp_docx.with_suffix(".pdf"), project_root, bibliography, csl)
+                                 supp_docx.with_suffix(".pdf"), project_root, bibliography, csl,
+                                 pdf_css)
             print(f"Done: {supp_pdf}")
         if md:
             supp_md = output_dir / f"{paper_name}_supplementary_{today}.md"

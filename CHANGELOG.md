@@ -4,6 +4,14 @@ All notable changes to vibepaper are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`pdf_css` in `[paper]`** (default `paper/pdf.css`, used if it exists): a stylesheet for `--pdf` output, applied after vibepaper's default, so a project can match the PDF to its DOCX ([#60](https://github.com/SACGF/vibepaper/issues/60)).
+
+### Changed
+
+- **The PDF and the default DOCX now use the same font, Times New Roman 12 pt** ([#60](https://github.com/SACGF/vibepaper/issues/60)). The PDF used whatever serif fontconfig picked (DejaVu Serif on Linux). A paper with no `reference_doc` got pandoc's Aptos, which Google Docs replaces with its own font; it now gets pandoc's reference with Times New Roman theme fonts. A paper with its own `paper/reference.docx` is unchanged.
+
 ### Fixed
 
 - **A horizontal (one-row) facts CSV keeps its integers as integers** ([#56](https://github.com/SACGF/vibepaper/issues/56)). In a row that also had a decimal, every integer loaded as a float, so `{{ ns.n }}` rendered `7.0` instead of `7`, and a script that read the CSV with `read_facts` and wrote it on with `FactsWriter` changed `1732` to `1732.0`. Its floats are also now parsed exactly on every pandas version: pandas 3.0 could lose the last digit ([#55](https://github.com/SACGF/vibepaper/issues/55)). Horizontal CSVs are now read cell by cell, as vertical ones are.

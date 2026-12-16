@@ -848,9 +848,16 @@ output_dir = "output"
 build_dir = "build"
 
 # Word reference document for custom formatting (double spacing, line numbers, etc.)
-# Only used if the file exists; ignored if not present.
+# Only used if the file exists. Without one, the .docx uses pandoc's default
+# styles with Times New Roman (the PDF's default font) instead of Aptos.
 # Default: "paper/reference.docx"
 reference_doc = "paper/reference.docx"
+
+# Stylesheet for --pdf output, applied after vibepaper's default
+# (Times New Roman 12 pt), so it only needs the rules it changes.
+# Only used if the file exists.
+# Default: "paper/pdf.css"
+pdf_css = "paper/pdf.css"
 
 # BibTeX bibliography file. Enables pandoc --citeproc when present.
 # Use [@citekey] syntax in Markdown to cite.
@@ -910,7 +917,9 @@ vibepaper --pdf
 
 > **Note:** PDF output is not suitable for journal-specific layout requirements. Use `.docx` for submission; PDF is useful for sharing readable drafts.
 
-The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
+The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output.
+
+**Fonts.** The PDF and the default `.docx` both use Times New Roman 12 pt (in the PDF, Liberation Serif or another metric-compatible serif where Times New Roman isn't installed). Pandoc's own default, Aptos, isn't available in Google Docs, which substitutes its own font. A `paper/reference.docx` sets the `.docx` styles; put the matching font in `paper/pdf.css` (or the file `pdf_css` names), for example `body { font-family: "Arial", sans-serif; font-size: 11pt; }`. It is applied after vibepaper's default stylesheet. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
 
 **PDF system libraries.** Unlike DOCX (pandoc is bundled), PDF output needs weasyprint's native libraries (pango, cairo, gdk-pixbuf, harfbuzz). If they are missing, `--pdf` exits non-zero with install instructions instead of a raw traceback (`sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libffi-dev libcairo2` on Debian/Ubuntu; `brew install pango gdk-pixbuf libffi` on macOS; see the [weasyprint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)).
 
