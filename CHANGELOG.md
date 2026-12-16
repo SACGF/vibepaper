@@ -2,6 +2,12 @@
 
 All notable changes to vibepaper are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- **Exact floats in one-row facts CSVs on pandas 3.0** ([#55](https://github.com/SACGF/vibepaper/issues/55)). A decimal such as `0.34352875680455686` now loads as the same float as in a vertical facts CSV. Exact comparisons or CSVs written from loaded values can show the corrected digits.
+
 ## [0.13.0] — 2026-11-26
 
 Upgrading from 0.12: give [`UPGRADE_PROMPT.md`](UPGRADE_PROMPT.md) to an agent in the paper's repo, with its "0.12 → 0.13" section. Most changes remove lint findings, so expect `vibepaper lint` to report some lint-oks as accepting nothing. Nothing renders differently. Producer scripts can replace their own facts helper with `FactsWriter` and `read_facts`; `write_facts` now refuses a None value.

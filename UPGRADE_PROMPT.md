@@ -66,6 +66,12 @@ vibepaper diff --against <branch point>   # facts: only the changes you meant (t
 
 ---
 
+## 0.13 → next release
+
+### Expected render changes (Step 2)
+
+- One-row facts CSVs read with pandas 3.0 now preserve the full float precision ([#55](https://github.com/SACGF/vibepaper/issues/55)). If a legacy fact appears to change in `vibepaper diff`, compare it with the decimal in its source CSV. Exact assertions or producer scripts that read and rewrite those values may see the corrected digits.
+
 ## 0.12 → 0.13
 
 ### Expected render changes (Step 2)
