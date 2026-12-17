@@ -897,15 +897,42 @@ main     = { files = ["paper/introduction.md", "paper/results.md", "paper/discus
 legends  = { files = ["paper/figures.md"], max_words = 300, each = "figure" }
 ```
 
-### Word reference document
+### Journal formatting: fonts, spacing, line numbers
 
-To apply journal-specific formatting (e.g. double line spacing, continuous line numbering):
+The default output is Times New Roman 12 pt, in the `.docx` and the PDF: the most common font rule in journals' guides for authors. Many journals accept any readable format for a first submission. Check the target journal's guide (its "manuscript preparation" or "formatting" section) for font, size, line spacing, line numbers and margins, and if it specifies any, apply them to both outputs. The `.docx` is what gets submitted; the PDF is for sharing drafts.
 
-1. Open a blank Word document
-2. Set paragraph spacing to Double and enable Layout → Line Numbers → Continuous
-3. Save as `paper/reference.docx`
+**`.docx`**: pandoc takes styles, fonts, spacing and page setup from a reference document, `paper/reference.docx` (the `reference_doc` setting), used automatically when it exists. Make one in Word (open `build/default_reference.docx` after a build, change the Normal and Heading styles, set Layout → Line Numbers → Continuous, save as `paper/reference.docx`), or with this script, which starts from vibepaper's default and sets the font, body size, double spacing and continuous line numbers. Set the four constants and run it from the project root:
 
-vibepaper will use it automatically if it exists at the configured path.
+```python
+# scripts/make_reference_docx.py
+import re, zipfile
+from pathlib import Path
+from vibepaper.build import default_reference_doc
+
+FONT, SIZE_PT, DOUBLE_SPACED, LINE_NUMBERS = "Arial", 11, True, True
+
+src = default_reference_doc(Path("build"))   # pandoc's reference.docx in Times New Roman
+out = Path("paper/reference.docx")
+with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+    for item in zin.infolist():
+        xml = zin.read(item.filename).decode()
+        if item.filename.startswith("word/theme/"):      # body and heading font
+            xml = re.sub(r'(<a:(?:major|minor)Font>\s*<a:latin typeface=")[^"]*"', rf'\g<1>{FONT}"', xml)
+        if item.filename == "word/styles.xml":           # body size, in half-points
+            xml = re.sub(r'(<w:rPrDefault>.*?<w:sz w:val=")\d+(" />\s*<w:szCs w:val=")\d+',
+                         rf'\g<1>{SIZE_PT * 2}\g<2>{SIZE_PT * 2}', xml, count=1, flags=re.S)
+            if DOUBLE_SPACED:
+                xml = re.sub(r'(<w:pPrDefault>\s*<w:pPr>\s*<w:spacing )',
+                             r'\1w:line="480" w:lineRule="auto" ', xml, count=1)
+        if item.filename == "word/document.xml" and LINE_NUMBERS:
+            xml = xml.replace("<w:sectPr>", '<w:sectPr><w:lnNumType w:countBy="1" w:restart="continuous" />', 1)
+        zout.writestr(item, xml)
+print("wrote", out)
+```
+
+Commit the script with the `.docx`, so the formatting can be changed and regenerated. To check a build: `unzip -p output/<name>_<date>.docx word/theme/theme1.xml | grep -o '<a:latin typeface="[^"]*"'`.
+
+**PDF**: put the same font, size and spacing in `paper/pdf.css` (the `pdf_css` setting), which is applied after vibepaper's default stylesheet, for example `body { font-family: "Arial", "Liberation Sans", sans-serif; font-size: 11pt; line-height: 2; }`. Line numbers and exact page layout are `.docx`-only.
 
 ### PDF output
 
@@ -917,9 +944,9 @@ vibepaper --pdf
 
 > **Note:** PDF output is not suitable for journal-specific layout requirements. Use `.docx` for submission; PDF is useful for sharing readable drafts.
 
-The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output.
+The pipeline is: pandoc renders the Markdown sections to a self-contained HTML document (images embedded as data URIs), then [weasyprint](https://weasyprint.org/) converts that HTML to PDF entirely in Python. Citations and bibliography work the same as for Word output. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
 
-**Fonts.** The PDF and the default `.docx` both use Times New Roman 12 pt (in the PDF, Liberation Serif or another metric-compatible serif where Times New Roman isn't installed). Pandoc's own default, Aptos, isn't available in Google Docs, which substitutes its own font. A `paper/reference.docx` sets the `.docx` styles; put the matching font in `paper/pdf.css` (or the file `pdf_css` names), for example `body { font-family: "Arial", sans-serif; font-size: 11pt; }`. It is applied after vibepaper's default stylesheet. This works well for typical manuscript content; complex layout requirements (multi-column, precise figure placement, journal-specific PDF templates) may not render as expected.
+**Fonts.** The PDF and the default `.docx` both use Times New Roman 12 pt (in the PDF, Liberation Serif or another metric-compatible serif where Times New Roman isn't installed). Pandoc's own default, Aptos, isn't available in Google Docs, which substitutes its own font. To change them, see [Journal formatting](#journal-formatting-fonts-spacing-line-numbers).
 
 **PDF system libraries.** Unlike DOCX (pandoc is bundled), PDF output needs weasyprint's native libraries (pango, cairo, gdk-pixbuf, harfbuzz). If they are missing, `--pdf` exits non-zero with install instructions instead of a raw traceback (`sudo apt-get install libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libffi-dev libcairo2` on Debian/Ubuntu; `brew install pango gdk-pixbuf libffi` on macOS; see the [weasyprint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)).
 

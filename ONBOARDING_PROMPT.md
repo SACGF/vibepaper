@@ -25,7 +25,7 @@ We are going to set up [vibepaper](https://pypi.org/project/vibepaper/) in this 
 
 For wording that cannot be generated (ordering, "all", "none"), pin the condition it depends on with `{% assert condition, "the sentence it protects" %}` on the line directly above the sentence. It renders nothing; the build fails if the condition is false.
 
-**Percentages:** give every percentage, fraction and p-value a type when the script writes it (Step 3): `fraction` for 0–1, `percent` for values already × 100. Then format with `pct`: `{{ rate | pct(1) }}` → "52.2%" for either. `pct` refuses an untyped value, and `vibepaper lint` flags `{{ rate | dp(1) }}%` on a fraction, so a fraction can't silently print as "0.5%".
+**Percentages:** give every percentage, fraction and p-value a type when the script writes it (Step 3): `fraction` for 0–1, `percent` for values already × 100. Then format with `pct`: `{{ rate | pct(1) }}` → "52.2%" for either. `pct` refuses an untyped value, and `vibepaper lint` flags `{{ rate | dp(1) }}%` on a fraction, so a fraction can't silently print as "0.5%". A change in share is `pp`: the difference of two typed fractions, `{{ (late.rate - early.rate) | pp(1) }}` → "-6.8 pp" (`pp(1, sign=True)` → "+6.8 pp"), never `{{ (d * 100) | dp(1) }} pp`.
 
 Each facts CSV in `output/facts/` becomes a template namespace:
 ```
@@ -85,6 +85,27 @@ def write_paper_facts(output_dir: Path):
 ```
 
 Use `Percent` for a value already multiplied by 100 and `Text` for strings that look like numbers (versions such as "1.10"). If the analysis environment can't import vibepaper, write the same three columns with `csv.writer(fh, lineterminator="\n")`.
+
+If several scripts write facts, name the fields consistently (`*_pct` a percent, `n_*` a count, `*_rate` a fraction) and keep that convention in one shared module with `FactsWriter`, instead of wrapping each value (see the README's "A paper's facts convention: `FactsWriter`"):
+
+```python
+# scripts/facts_io.py
+from vibepaper.facts import FactsWriter, Count, Fraction, Percent, PValue, Ratio
+
+FACTS = FactsWriter(
+    {"*_pct": Percent, "n_*": Count, "*_rate": Fraction, "*_p": PValue, "*_ratio": Ratio},
+    missing="error",      # a None/NaN raises; "skip" leaves the field out, "blank" writes an empty cell
+    tools=["cdot"],       # provenance sidecar on every write (see below), or None
+)
+
+# any producer script
+from facts_io import FACTS
+FACTS.write("output/facts/results.csv", {"n_patients": n, "responder_rate": rate, "auc": auc})
+```
+
+A script that reads another script's facts (a figure, a derived value) uses `from vibepaper.facts import read_facts`; `read_facts("output/facts/results.csv")` returns them typed, exactly as the templates see them. Don't parse facts CSVs by hand.
+
+A value that is not re-produced on every run (a benchmark against a remote service, a number measured once) is **frozen**, not hard-coded in a script or merged back by hand: `vibepaper freeze bench.remote_tps --reason "measured 2025-06; not re-run"`, and commit `paper/frozen_facts.csv`. A number cited from another paper that the prose compares with gets one too: `vibepaper freeze literature.kit_lod --value 0.003 --type fraction --reason "Smith 2020, Table 2"`.
 
 Rules:
 - One CSV per logical group
@@ -163,6 +184,13 @@ csl          = "paper/vancouver.csl"
 reference_doc = "paper/reference.docx"
 ```
 
+**Journal formatting.** The default output is Times New Roman 12 pt, which suits most journals. Check rather than assume:
+
+1. Find the target journal (the repo's README, `AGENTS.md`/`CLAUDE.md`, a submission guide). If nothing names one, ask the author; don't guess, and keep the default meanwhile.
+2. Read its guide for authors (the "manuscript preparation" or "formatting" section) for font, size, line spacing, line numbers and margins. Copy any word limits into `[limits]` as well (Step 8). If it gives no rule, or says "format-free submission", keep the default.
+3. If it specifies something, make `paper/reference.docx` for the `.docx` (what gets submitted) and a matching `paper/pdf.css` for `--pdf`, as the README's [Journal formatting](https://github.com/SACGF/vibepaper#journal-formatting-fonts-spacing-line-numbers) shows. If the repo already has a reference.docx, keep it.
+4. Note the journal, the guidelines URL and what you applied (or that nothing was specified) in `paper/todo.md`, so it is checked again if the paper moves to another journal.
+
 ### Step 7 — Replace hardcoded numbers with template references
 
 Working through the list from Step 2, replace each hardcoded number with the corresponding template tag. For example:
@@ -207,7 +235,13 @@ Rules:
 - An assert's message names the sentence it protects.
 - If lint reports a fact that renders as `100.0` or `0.0` only because of rounding, next to "every" or "none", fix the claim or the precision. Do not leave a rounded 100.0% beside "every".
 
-Re-run `vibepaper lint` until it reports nothing, then add `vibepaper lint --check` to CI if the project has CI.
+Re-run `vibepaper lint` until it reports nothing. Then look for what Step 2 missed:
+
+- `vibepaper lint --numbers` lists numbers still typed by hand in the prose and tables. Tally them first (`vibepaper lint --numbers | grep -oE "hand-typed number '[^']+'" | sort | uniq -c | sort -rn`). Design values (the nominal 95%, p < 0.05, titration levels) go in `[lint] allowed_numbers` in `paper.toml`; a number quoted from the literature gets a lint-ok. Any result left becomes a fact, after checking it against a current run: hand-typed results are often stale. A pasted results table becomes an `<!-- include-csv: ... -->` of a CSV the analysis writes.
+- `vibepaper lint --unused` lists facts the paper never uses. Stop emitting dead ones; for facts kept on purpose (raw inputs, supplementary), add a glob to `[lint] unused_ok` (`unused_ok = ["bench.raw_*"]`).
+- Read the notes at the end of `lint`'s output (a facts file the sections use that doesn't exist, no provenance sidecars) and act on each.
+
+If the project has CI, add `vibepaper lint --check`. Where CI can't produce all the facts, add `vibepaper check --check` too: it evaluates every assert against the facts that exist, and fails on a false claim but not on a missing fact.
 
 ### Step 9 — Verify the build
 
@@ -232,7 +266,7 @@ Keep open work on the paper in **`paper/todo.md`**, not in `AGENTS.md` or `CLAUD
 
 ### After re-running the analysis
 
-`vibepaper diff` reports which facts changed, by name and by how much, and where the paper uses them, followed by the sentences that use a changed fact beside unchecked claim words. Start the re-read from that list rather than from the whole paper.
+`vibepaper diff` reports which facts changed, by name and by how much, and where the paper uses them, followed by the sentences that use a changed fact beside unchecked claim words. Start the re-read from that list rather than from the whole paper. For a PR that re-runs the analysis, paste `vibepaper diff --against main --format md` into its description, and say so in the repo's `AGENTS.md`.
 
 ### If there was an existing build script
 

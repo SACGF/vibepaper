@@ -2,6 +2,13 @@
 
 All notable changes to vibepaper are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- The onboarding and upgrade prompts tell the agent to check the target journal's guide for authors for font, size, spacing and line numbers, and to apply any rule to both the `.docx` (a `paper/reference.docx`) and the PDF (`paper/pdf.css`). The README's new "Journal formatting" section has a script that makes the reference.docx ([#60](https://github.com/SACGF/vibepaper/issues/60)).
+- The onboarding prompt now sets up what earlier upgrade prompts added for existing papers: `FactsWriter` and `read_facts`, frozen facts, the `pp` filter, `lint --numbers` and `--unused`, `vibepaper check --check` in CI, and `diff --against main --format md` for re-run PRs.
+
 ## [0.14.0] — 2026-12-17
 
 Upgrading from 0.13: give [`UPGRADE_PROMPT.md`](UPGRADE_PROMPT.md) to an agent in the paper's repo, with its "0.13 → 0.14" section. The PDF, and the DOCX of a paper without its own `reference.docx`, are now in Times New Roman; the text is unchanged. An integer from a one-row facts CSV with a decimal in the same row renders without `.0`. `lint --unused` no longer asks you to remove `unused_ok` entries for facts that haven't been produced.
