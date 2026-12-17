@@ -66,7 +66,7 @@ vibepaper diff --against <branch point>   # facts: only the changes you meant (t
 
 ---
 
-## 0.13 → next release
+## 0.13 → 0.14
 
 ### Expected render changes (Step 2)
 

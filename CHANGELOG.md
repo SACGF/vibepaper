@@ -2,7 +2,9 @@
 
 All notable changes to vibepaper are documented here.
 
-## [Unreleased]
+## [0.14.0] — 2026-12-17
+
+Upgrading from 0.13: give [`UPGRADE_PROMPT.md`](UPGRADE_PROMPT.md) to an agent in the paper's repo, with its "0.13 → 0.14" section. The PDF, and the DOCX of a paper without its own `reference.docx`, are now in Times New Roman; the text is unchanged. An integer from a one-row facts CSV with a decimal in the same row renders without `.0`. `lint --unused` no longer asks you to remove `unused_ok` entries for facts that haven't been produced.
 
 ### Added
 
