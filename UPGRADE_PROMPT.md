@@ -78,6 +78,47 @@ vibepaper diff --against <branch point>   # facts: only the changes you meant (t
 
 - **A `[lint] unused_ok` glob whose namespace has no facts CSV is no longer called stale** ([#57](https://github.com/SACGF/vibepaper/issues/57)). It is listed in a separate note ("not checked, as no facts CSV for their namespace is loaded"). Don't delete those entries: run the producers that are missing. If 0.13's note made you delete such globs, check `lint --unused` after a full run and put back the ones it needs.
 
+### Fonts and journal formatting (Step 4)
+
+The new default (Times New Roman 12 pt in the PDF, and in the `.docx` when there is no `paper/reference.docx`) is the most common font rule in author guidelines, so for most papers there is nothing to do. Check rather than assume:
+
+1. **Find the target journal**: `paper/todo.md`, `AGENTS.md`/`CLAUDE.md`, the README. If none names one, ask the author; don't guess. Keep the default meanwhile.
+2. **Read its guide for authors** (the "manuscript preparation" or "formatting" section) for font, size, line spacing, line numbers and margins. Many say "format-free submission", or give no rule: then keep the default.
+3. **If it specifies something, apply it to both outputs.** The `.docx` is what gets submitted, so it comes first; the PDF is for sharing drafts.
+   - If the paper already has a `paper/reference.docx`, check its fonts (`unzip -p paper/reference.docx word/theme/theme1.xml | grep -o '<a:latin typeface="[^"]*"'`) rather than replacing it: the author may have set other styles in it.
+   - Otherwise make one from vibepaper's default. This script (tested with vibepaper 0.14) sets the font, body size, double spacing and continuous line numbers. Set the four constants from the guidelines and run it from the repo root:
+
+     ```python
+     # scripts/make_reference_docx.py
+     import re, zipfile
+     from pathlib import Path
+     from vibepaper.build import default_reference_doc
+
+     FONT, SIZE_PT, DOUBLE_SPACED, LINE_NUMBERS = "Arial", 11, True, True
+
+     src = default_reference_doc(Path("build"))   # pandoc's reference.docx in Times New Roman
+     out = Path("paper/reference.docx")
+     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+         for item in zin.infolist():
+             xml = zin.read(item.filename).decode()
+             if item.filename.startswith("word/theme/"):      # body and heading font
+                 xml = re.sub(r'(<a:(?:major|minor)Font>\s*<a:latin typeface=")[^"]*"', rf'\g<1>{FONT}"', xml)
+             if item.filename == "word/styles.xml":           # body size, in half-points
+                 xml = re.sub(r'(<w:rPrDefault>.*?<w:sz w:val=")\d+(" />\s*<w:szCs w:val=")\d+',
+                              rf'\g<1>{SIZE_PT * 2}\g<2>{SIZE_PT * 2}', xml, count=1, flags=re.S)
+                 if DOUBLE_SPACED:
+                     xml = re.sub(r'(<w:pPrDefault>\s*<w:pPr>\s*<w:spacing )',
+                                  r'\1w:line="480" w:lineRule="auto" ', xml, count=1)
+             if item.filename == "word/document.xml" and LINE_NUMBERS:
+                 xml = xml.replace("<w:sectPr>", '<w:sectPr><w:lnNumType w:countBy="1" w:restart="continuous" />', 1)
+             zout.writestr(item, xml)
+     print("wrote", out)
+     ```
+
+     Commit the script with the `.docx`, so the formatting can be changed and regenerated. After a build, check the output carries it: `unzip -p output/<name>_<date>.docx word/theme/theme1.xml | grep -o '<a:latin typeface="[^"]*"'`.
+   - Match the PDF in `paper/pdf.css`, for example `body { font-family: "Arial", "Liberation Sans", sans-serif; font-size: 11pt; line-height: 2; }`. Line numbers and exact page layout are `.docx`-only; don't try to reproduce them in the PDF.
+4. **Record it in `paper/todo.md`**: the journal, the guidelines URL, and what you applied (or that nothing was specified), so it is checked again if the paper moves to another journal.
+
 ---
 
 ## 0.12 → 0.13
